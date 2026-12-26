@@ -1,2 +1,5 @@
 *.parquet filter=lfs diff=lfs merge=lfs -text
 *.joblib filter=lfs diff=lfs merge=lfs -text
+# Small artifacts are stored directly in git (not LFS) so the server works right after cloning
+preparing_data/ml_training/trained_models/*.joblib -filter -diff -merge binary
+preparing_data/datasets/processed/labels/X_test_raw.parquet -filter -diff -merge binary

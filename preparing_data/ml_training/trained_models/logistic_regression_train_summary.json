@@ -1,0 +1,18 @@
+{
+  "model": "Logistic Regression",
+  "train_time_s": 3.01,
+  "thresholds": {
+    "0.5": {
+      "tp": 280,
+      "fp": 43591,
+      "fn": 14,
+      "tn": 124406
+    },
+    "0.9": {
+      "tp": 8,
+      "fp": 35,
+      "fn": 286,
+      "tn": 167962
+    }
+  }
+}

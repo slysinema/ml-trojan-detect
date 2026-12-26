@@ -1,160 +1,70 @@
 """
-Model Training and Evaluation Script (Z-Score Normalization).
+Model Training Script (Z-Score Normalization).
 
-This script trains, evaluates, and compares five machine learning models
-for network Trojan detection:
+Trains the five models used by the server:
   1. Random Forest
   2. LightGBM
   3. XGBoost
   4. Logistic Regression
   5. MLP (Multi-Layer Perceptron)
 
-It utilizes datasets that have been preprocessed, Z-score normalized,
-and balanced using SMOTE.
+Data: Z-score normalized, training set balanced with SMOTE.
+Every model is trained once and evaluated at two thresholds (0.5 and 0.9).
 
-To address the high False Positive rate (Precision-Recall trade-off)
-caused by synthetic minority over-sampling, the script evaluates the models
-using both standard (0.5) and strict (0.9) classification thresholds.
-Confusion matrices are automatically generated and saved for visual analysis.
+Run from the project root:
+    python -m preparing_data.ml_training.test_train_z_score
 """
 
 import pandas as pd
+from lightgbm import LGBMClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.neural_network import MLPClassifier
-from lightgbm import LGBMClassifier
 from xgboost import XGBClassifier
+
+from preparing_data.paths import PROCESSED_DIR, GRAPHICS_DIR, MODELS_DIR
 from preparing_data.ml_training.train_and_evaluate_model import train_and_evaluate_model
+
+THRESHOLDS = (0.5, 0.9)
+
+
+def build_models() -> dict:
+    """Returns the five classifiers with the hyperparameters used in the thesis."""
+    return {
+        "Random Forest": RandomForestClassifier(n_estimators=100, n_jobs=-1, random_state=42),
+        "LightGBM": LGBMClassifier(n_estimators=100, n_jobs=-1, random_state=42, verbosity=-1),
+        "XGBoost": XGBClassifier(n_estimators=100, eval_metric="logloss", n_jobs=-1, random_state=42),
+        # Strong L2 regularization (C = 0.001) gives better-calibrated probabilities
+        # after SMOTE and fewer false positives at the 0.9 threshold.
+        "Logistic Regression": LogisticRegression(C=0.001, max_iter=1000, solver="lbfgs", random_state=42),
+        "MLP": MLPClassifier(hidden_layer_sizes=(128, 64), activation="relu", solver="adam",
+                             max_iter=300, random_state=42),
+    }
 
 
 def main():
-    """
-    Main execution pipeline for loading data, training all five models,
-    and generating evaluation plots for Z-score normalized data.
-    """
     print("[INFO] Loading Z-score prepared datasets into memory...")
+    X_train = pd.read_parquet(PROCESSED_DIR / "z_score" / "X_train.parquet")
+    X_test = pd.read_parquet(PROCESSED_DIR / "z_score" / "X_test.parquet")
+    y_train = pd.read_parquet(PROCESSED_DIR / "z_score" / "y_train.parquet")
+    y_test = pd.read_parquet(PROCESSED_DIR / "labels" / "y_test.parquet")
 
-    X_train = pd.read_parquet("../datasets/processed/z_score/X_train.parquet")
-    X_test = pd.read_parquet("../datasets/processed/z_score/X_test.parquet")
-    y_train = pd.read_parquet("../datasets/processed/z_score/y_train.parquet")
-    y_test = pd.read_parquet("../datasets/processed/labels/y_test.parquet")
+    graphics_save_dir = GRAPHICS_DIR / "train" / "z_score"
+    print(f"[INFO] Data loaded. Graphs -> {graphics_save_dir}, models -> {MODELS_DIR}\n")
 
-    graphics_save_dir = "../graphics/train"
-    models_save_dir = "trained_models/"
+    summaries = []
+    for name, model in build_models().items():
+        print("=" * 60)
+        summaries.append(train_and_evaluate_model(
+            name, model, X_train, X_test, y_train, y_test,
+            thresholds=THRESHOLDS, save_dir=graphics_save_dir, model_save_dir=MODELS_DIR,
+        ))
 
-    print(f"[INFO] Data successfully loaded! Graphs will be saved to: {graphics_save_dir}\n")
     print("=" * 60)
-
-    # ── 1. Random Forest ─────────────────────────────────────────
-    rf_model = RandomForestClassifier(
-        n_estimators=100, n_jobs=-1, random_state=42
-    )
-    train_and_evaluate_model(
-        "Random Forest", rf_model,
-        X_train, X_test, y_train, y_test,
-        threshold=0.5,
-        save_dir=graphics_save_dir,
-        model_save_dir=models_save_dir,
-    )
-    train_and_evaluate_model(
-        "Random Forest", rf_model,
-        X_train, X_test, y_train, y_test,
-        threshold=0.90,
-        save_dir=graphics_save_dir,
-    )
-
-    print("\n" + "=" * 60 + "\n")
-
-    # ── 2. LightGBM ──────────────────────────────────────────────
-    lgbm_model = LGBMClassifier(
-        n_estimators=100, n_jobs=-1, random_state=42
-    )
-    train_and_evaluate_model(
-        "LightGBM", lgbm_model,
-        X_train, X_test, y_train, y_test,
-        threshold=0.50,
-        save_dir=graphics_save_dir,
-        model_save_dir=models_save_dir,
-    )
-    train_and_evaluate_model(
-        "LightGBM", lgbm_model,
-        X_train, X_test, y_train, y_test,
-        threshold=0.90,
-        save_dir=graphics_save_dir,
-    )
-
-    print("\n" + "=" * 60 + "\n")
-
-    # ── 3. XGBoost ────────────────────────────────────────────────
-    xgb_model = XGBClassifier(
-        n_estimators=100,
-        use_label_encoder=False,
-        eval_metric="logloss",
-        n_jobs=-1,
-        random_state=42,
-    )
-    train_and_evaluate_model(
-        "XGBoost", xgb_model,
-        X_train, X_test, y_train, y_test,
-        threshold=0.50,
-        save_dir=graphics_save_dir,
-        model_save_dir=models_save_dir,
-    )
-    train_and_evaluate_model(
-        "XGBoost", xgb_model,
-        X_train, X_test, y_train, y_test,
-        threshold=0.90,
-        save_dir=graphics_save_dir,
-    )
-
-    print("\n" + "=" * 60 + "\n")
-
-    # ── 4. Logistic Regression ────────────────────────────────────
-    lr_model = LogisticRegression(
-        max_iter=1000,
-        solver="lbfgs",
-        random_state=42,
-    )
-    train_and_evaluate_model(
-        "Logistic Regression", lr_model,
-        X_train, X_test, y_train, y_test,
-        threshold=0.50,
-        save_dir=graphics_save_dir,
-        model_save_dir=models_save_dir,
-    )
-    train_and_evaluate_model(
-        "Logistic Regression", lr_model,
-        X_train, X_test, y_train, y_test,
-        threshold=0.90,
-        save_dir=graphics_save_dir,
-    )
-
-    print("\n" + "=" * 60 + "\n")
-
-    # ── 5. MLP (Neural Network) ───────────────────────────────────
-    mlp_model = MLPClassifier(
-        hidden_layer_sizes=(128, 64),
-        activation="relu",
-        solver="adam",
-        max_iter=300,
-        random_state=42,
-    )
-    train_and_evaluate_model(
-        "MLP", mlp_model,
-        X_train, X_test, y_train, y_test,
-        threshold=0.50,
-        save_dir=graphics_save_dir,
-        model_save_dir=models_save_dir,
-    )
-    train_and_evaluate_model(
-        "MLP", mlp_model,
-        X_train, X_test, y_train, y_test,
-        threshold=0.90,
-        save_dir=graphics_save_dir,
-    )
-
-    print("\n" + "=" * 60)
-    print("[SUCCESS] All 5 models trained and evaluated successfully!")
+    for s in summaries:
+        print(f"{s['model']:<22} training time: {s['train_time_s']:>8.2f} s")
+    print("[SUCCESS] All 5 models trained and saved. "
+          "Run `python -m preparing_data.ml_training.evaluate_models` for metrics and curves.")
 
 
 if __name__ == "__main__":
