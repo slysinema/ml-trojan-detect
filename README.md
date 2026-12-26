@@ -122,8 +122,12 @@ Response:
 
 The server applies the saved Z-score scaler itself. Invalid input (wrong
 number of values, non-numeric values, NaN / Infinity) returns HTTP 422.
-The client marks a flow as Trojan if any model's probability is greater
-than or equal to the selected threshold.
+The verdict is made on the client with the selected decision rule:
+
+| Rule | Verdict | Test set, threshold 0.9 |
+|------|---------|-------------------------|
+| LightGBM (default) | Trojan if the LightGBM probability >= threshold | Recall 0.847, Precision 0.558, FPR 0.12 % |
+| Any model | Trojan if at least one model's probability >= threshold | Recall 0.857, Precision 0.359, FPR 0.27 % |
 
 ## Tests
 

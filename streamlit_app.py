@@ -6,8 +6,14 @@ to the FastAPI backend in batches, and the results are shown in a
 colour-coded table (red = Trojan, green = Benign) with summary statistics
 and a bar chart of model probabilities for any selected flow.
 
-Results are kept in st.session_state, so changing the threshold or the
-selected row updates the view without re-sending data to the server.
+Results are kept in st.session_state, so changing the threshold, the
+decision rule or the selected row updates the view without re-sending data.
+
+Decision rules:
+  - LightGBM (default): verdict from the best model; meets the false-positive
+    requirement (FPR 0.12 % at threshold 0.9 on the test set)
+  - Any model: Trojan if at least one model reaches the threshold; highest
+    recall but more false alarms (FPR 0.27 % at threshold 0.9)
 
 Usage:
     streamlit run streamlit_app.py
@@ -38,6 +44,12 @@ MODEL_DISPLAY = {
     "xgboost": "XGBoost",
     "logistic_regression": "Logistic Regression",
     "mlp": "MLP",
+}
+
+# Verdict rules: name -> how the decision score is computed from the model probabilities
+DECISION_RULES = {
+    "LightGBM (recommended)": "lightgbm",
+    "Any model (max probability)": "max",
 }
 
 st.set_page_config(page_title="Trojan Detection IDS", page_icon="🛡️", layout="wide")
@@ -77,7 +89,14 @@ with st.sidebar:
     st.header("⚙️ Settings")
     threshold = st.slider(
         "Classification Threshold", min_value=0.0, max_value=1.0, value=0.90, step=0.01,
-        help="A flow is flagged as Trojan if ANY model's probability >= this value.",
+        help="A flow is flagged as Trojan if its decision score >= this value.",
+    )
+    decision_rule = st.radio(
+        "Decision rule",
+        options=list(DECISION_RULES),
+        index=0,
+        help="LightGBM: verdict from the best model (fewest false alarms). "
+             "Any model: Trojan if at least one model reaches the threshold (highest recall, more false alarms).",
     )
     st.markdown("---")
     try:
@@ -93,7 +112,8 @@ with st.sidebar:
         "1. Upload a CSV with the 15 network features (raw values).\n"
         "2. Flows are sent to the FastAPI backend in batches.\n"
         "3. Five models return Trojan probabilities.\n"
-        "4. Rows are colour-coded: 🟢 Benign / 🔴 Trojan."
+        "4. The verdict is made by the selected decision rule.\n"
+        "5. Rows are colour-coded: 🟢 Benign / 🔴 Trojan."
     )
 
 # ── File upload and validation ────────────────────────────────────
@@ -149,14 +169,17 @@ if "results" not in st.session_state:
 probs = st.session_state["results"]
 model_labels = list(MODEL_DISPLAY.values())
 results_df = probs.copy()
-results_df["Max probability"] = probs[model_labels].max(axis=1)
-results_df["Verdict"] = np.where(results_df["Max probability"] >= threshold, "Trojan", "Benign")
+if DECISION_RULES[decision_rule] == "lightgbm":
+    results_df["Decision score"] = probs["LightGBM"]
+else:
+    results_df["Decision score"] = probs[model_labels].max(axis=1)
+results_df["Verdict"] = np.where(results_df["Decision score"] >= threshold, "Trojan", "Benign")
 if "true_label" in df.columns:
     results_df["True label"] = df.loc[results_df.index, "true_label"]
 
 st.markdown("### 📊 Analysis Results")
 styled = results_df.style.apply(highlight_verdict, axis=1).format(
-    {name: "{:.4f}" for name in model_labels + ["Max probability"]}
+    {name: "{:.4f}" for name in model_labels + ["Decision score"]}
 )
 st.dataframe(styled, use_container_width=True, height=450)
 
