@@ -21,7 +21,9 @@ from pathlib import Path
 
 import joblib
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from NetworkPacket import NetworkPacket, NetworkPacketBatch  # noqa: E402
@@ -72,6 +74,20 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Trojan Detection IDS", version="2.1", lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(_: Request, exc: RequestValidationError):
+    """
+    Returns HTTP 422 without echoing the invalid input back.
+
+    The default handler includes the rejected value in the response; for
+    values such as Infinity this breaks JSON serialisation and turns the
+    client error into an HTTP 500.
+    """
+    errors = [{"loc": list(e.get("loc", [])), "msg": e.get("msg"), "type": e.get("type")}
+              for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 def predict(rows: list[list[float]]) -> list[dict]:
