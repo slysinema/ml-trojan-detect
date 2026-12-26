@@ -7,6 +7,7 @@ Produces everything needed for the "Results" chapter:
   - joint ROC curves of all models     -> graphics/evaluation/roc_curves.png
   - joint Precision-Recall curves      -> graphics/evaluation/pr_curves.png
   - per-model ROC and PR curves
+  - metrics of the client decision rule "any model" (max probability of 5 models)
 
 Run from the project root (after test_train_z_score):
     python -m preparing_data.ml_training.evaluate_models
@@ -75,6 +76,13 @@ def main():
             row = {"model": display, **metrics_at_threshold(y_test, y_prob, t),
                    "roc_auc": roc_auc, "pr_auc": pr_auc, "train_time_s": load_train_time(key)}
             rows.append(row)
+
+    # System-level decision rule "any model": Trojan if at least one model >= threshold
+    any_prob = np.max(np.column_stack(list(probs.values())), axis=1)
+    for t in THRESHOLDS:
+        rows.append({"model": "Rule: any model (max)", **metrics_at_threshold(y_test, any_prob, t),
+                     "roc_auc": roc_auc_score(y_test, any_prob),
+                     "pr_auc": average_precision_score(y_test, any_prob), "train_time_s": None})
 
     table = pd.DataFrame(rows)
     table.to_csv(OUT_DIR / "metrics.csv", index=False, float_format="%.4f")
